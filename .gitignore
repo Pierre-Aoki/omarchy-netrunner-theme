@@ -1,0 +1,4 @@
+*.bak.*
+tools/*.svg
+tools/*.raw.png
+__pycache__/

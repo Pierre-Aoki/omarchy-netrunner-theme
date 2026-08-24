@@ -1,0 +1,7 @@
+[SddmGreeterTheme]
+Name=Netrunner
+Description=Terminal d'acces cyberpunk assorti au theme Omarchy Netrunner
+Author=aoki
+Type=sddm-theme
+Version=1.0
+QtVersion=6

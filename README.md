@@ -1,0 +1,133 @@
+# Netrunner
+
+An [Omarchy 4](https://omarchy.org/) theme built on the hacking interfaces of
+*Cyberpunk 2077* — Breach Protocol, quickhacks, the netrunner scanner.
+
+![preview](preview.png)
+
+## Install
+
+```bash
+omarchy theme install https://github.com/<you>/omarchy-netrunner-theme
+omarchy theme set netrunner
+```
+
+`omarchy theme install` clones the repo directly as
+`~/.config/omarchy/themes/netrunner` — it strips the `omarchy-` prefix and the
+`-theme` suffix from the repo name.
+
+Optional extras — the lock screen, the SUPER+SPACE menu and a matching SDDM
+greeter — live in [`extras/`](extras/) and are installed separately. The theme
+itself needs nothing from them.
+
+## Palette
+
+Built on [Cyberpunk 2077 UI Colors](https://www.color-hex.com/color-palette/1041326):
+
+| Colour | Role in the theme |
+|---|---|
+| `#c5003c` | `accent`, `red`, **and body text** |
+| `#880425` | `muted` — ANSI color8, borders, dark chrome |
+| `#f3e600` | `yellow` — the game's signature yellow |
+| `#55ead4` | `cyan` — the turquoise of the scan overlays |
+| `#000000` | not used as-is: the background stays `#0f0508`, a red-tinted black |
+
+The remaining ANSI slots are derived within those three families — crimson,
+yellow, turquoise: `green #3fd9a8`, `blue #3fc2e0`, `magenta #e0105f`,
+`orange #eb7a00`, plus the `bright_*` variants.
+
+## Design decisions
+
+### Crimson body text
+
+Body text is `#c5003c` — red on black, not off-white. This applies everywhere
+the shell uses `foreground`: bar, menus, notifications, lock screen, not just
+the terminal.
+
+**Known trade-off: 3.29:1** against the background, below the WCAG AA threshold
+of 4.5:1. Readable, but tiring over long sessions. Darkening the background
+does not help (3.44:1 at best on pure black) — the colour is dark by nature.
+
+If it strains, `light_foreground` (`#e4356a`, 4.80:1) is the same hue above the
+threshold; copying it into `foreground` is the whole fix:
+
+```bash
+sed -i 's/^foreground = .*/foreground = "#e4356a"/' \
+  ~/.config/omarchy/themes/netrunner/colors.toml
+omarchy theme set netrunner
+```
+
+`dark_foreground` is set to `#6b0a20` to match, so comments recede behind body
+text instead of blending into it.
+
+### Turquoise and green keep their hue
+
+The rest of the theme is near-monochrome red, but `green` and `cyan` stay
+themselves. That is deliberate: pushed toward red, git diffs, `ls` output and
+syntax highlighting would become unreadable — additions and deletions would
+look identical. Red dominates the *chrome*, which is where the identity lives.
+
+### Selection
+
+`#880425` goes into `muted` rather than `selection`. Used as a selection
+background it would have left selected text at 3.13:1; `selection` takes a
+darker derivative instead (`#5c0419`, 4.40:1).
+
+## Backgrounds
+
+Six, all 3840x2160, all generated — no downloaded or third-party imagery, so
+everything here is redistributable under the licence below.
+
+**Abstract**
+
+- `1-breach-protocol` — the minigame's hex matrix, solution path highlighted,
+  buffer along the top
+- `2-daemon-uplink` — scanner HUD: concentric circles, reticle, tick marks
+- `3-flatline` — the quietest of the set: circuit traces, an ECG going flat
+
+**Figurative** — a netrunner silhouette, bob cut, in *Edgerunners* territory.
+No specific character likeness is reproduced: these are silhouettes built from
+paths, not derivative fan art.
+
+- `4-moonshot` — the night city under a full moon, seen from a rooftop; the
+  figure with its back turned at the railing, cyan moon rim-light, rain
+- `5-monowire` — the monofilament whip drawn out in one long tapering arc
+  across the frame, ground in perspective, sparks
+- `6-braindance` — a bust in profile dissolving into data at the nape, glitched
+  slices, cyan/magenta chromatic aberration
+
+The three figurative ones ship with their generators in [`tools/`](tools/) —
+Python-generated SVG rasterised with `rsvg-convert`. The three abstract ones
+were produced the same way; their generator scripts were not kept.
+
+Cycle with `omarchy theme bg next`. To add your own backgrounds without
+touching the theme directory (and without a merge conflict on the next `git
+pull`), drop them in `~/.config/omarchy/backgrounds/netrunner/`.
+
+## What a theme cannot carry
+
+An Omarchy theme carries colours and images. Three parts of this look are
+Quickshell or SDDM code and live in [`extras/`](extras/) instead:
+
+| | |
+|---|---|
+| `netrunner.lock` | Lock screen — chamfered frame, crimson chrome |
+| `netrunner.menu` | Restyled SUPER+SPACE menu, turquoise selected row |
+| SDDM greeter | Matching login screen (needs root to install) |
+
+```bash
+extras/install.sh --all
+```
+
+See [`extras/README.md`](extras/README.md) for what it touches and how to undo it.
+
+## Requirements
+
+Omarchy 4 (Hyprland + the Quickshell-based `omarchy-shell`). `yaru-icon-theme`
+supplies the `Yaru-red` icon set and ships with Omarchy's base packages, so
+there is nothing extra to install.
+
+## Licence
+
+[MIT](LICENSE). The backgrounds are original work and are covered by the same
+licence.

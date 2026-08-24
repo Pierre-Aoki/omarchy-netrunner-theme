@@ -1,0 +1,42 @@
+# Netrunner — construit sur la palette "Cyberpunk 2077 UI Colors"
+# https://www.color-hex.com/color-palette/1041326
+#   #000000  #c5003c  #880425  #f3e600  #55ead4
+#
+# Les 5 couleurs sources occupent les rôles porteurs ; les slots ANSI
+# restants sont dérivés dans leurs familles (crimson / jaune / turquoise).
+# Le fond est conservé en noir teinté rouge plutôt qu'en noir pur.
+
+mode = "dark"
+
+accent = "#c5003c"
+selection = "#5c0419"
+muted = "#880425"
+
+background = "#0f0508"
+dark_background = "#0a0305"
+darker_background = "#060102"
+lighter_background = "#1d0a0f"
+
+foreground = "#c5003c"
+dark_foreground = "#6b0a20"
+light_foreground = "#e4356a"
+bright_foreground = "#ff4d70"
+
+# Crimson qui s'assombrit vers le rouge sang de la palette.
+hyprland_active_border = "rgba(c5003cee) rgba(880425ee) 45deg"
+
+red = "#c5003c"
+yellow = "#f3e600"
+orange = "#eb7a00"
+green = "#3fd9a8"
+cyan = "#55ead4"
+blue = "#3fc2e0"
+magenta = "#e0105f"
+brown = "#880425"
+
+bright_red = "#ff2a5a"
+bright_yellow = "#fff44d"
+bright_green = "#7dffe0"
+bright_cyan = "#8ff5e6"
+bright_blue = "#6fd8f0"
+bright_magenta = "#ff4d85"

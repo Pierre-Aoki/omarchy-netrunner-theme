@@ -1,0 +1,4 @@
+# Surcharge partielle de la section [menu] du shell.toml généré.
+# Le nom de fichier porte la section : shell.<section>.toml.
+# Ligne sélectionnée en turquoise — reprend `cyan` de colors.toml.
+selected-text = "#55ead4"
