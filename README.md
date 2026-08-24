@@ -3,7 +3,9 @@
 An [Omarchy 4](https://omarchy.org/) theme built on the hacking interfaces of
 *Cyberpunk 2077* — Breach Protocol, quickhacks, the netrunner scanner.
 
-![preview](preview.png)
+![The Netrunner theme on a 2560x1600 desktop](Netrunner-screenshot.png)
+
+<!-- VIDEO -->
 
 ## Install
 
