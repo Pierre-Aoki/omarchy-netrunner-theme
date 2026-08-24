@@ -2,3 +2,7 @@
 tools/*.svg
 tools/*.raw.png
 __pycache__/
+
+# The source recording: 16 MB, and GitHub renders no player for an .mp4 held in
+# a repo. Netrunner-demo.webp is the version the README shows.
+Netrunner-video.mp4

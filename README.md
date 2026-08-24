@@ -5,7 +5,10 @@ An [Omarchy 4](https://omarchy.org/) theme built on the hacking interfaces of
 
 ![The Netrunner theme on a 2560x1600 desktop](Netrunner-screenshot.png)
 
-<!-- VIDEO -->
+![The theme in motion: desktop, menu, backgrounds, lock screen](Netrunner-demo.webp)
+
+*A 47-second tour at 2x. The full-resolution recording is not in the repo — see
+the release page.*
 
 ## Install
 
