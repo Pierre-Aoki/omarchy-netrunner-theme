@@ -7,8 +7,7 @@ An [Omarchy 4](https://omarchy.org/) theme built on the hacking interfaces of
 
 ![The theme in motion: desktop, menu, backgrounds, lock screen](Netrunner-demo.webp)
 
-*A 47-second tour at 2x. The full-resolution recording is not in the repo — see
-the release page.*
+*A 47-second tour at 2x speed: desktop, the SUPER+SPACE menu, the backgrounds, the lock screen.*
 
 ## Install
 
