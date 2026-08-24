@@ -8,7 +8,7 @@ An [Omarchy 4](https://omarchy.org/) theme built on the hacking interfaces of
 ## Install
 
 ```bash
-omarchy theme install https://github.com/<you>/omarchy-netrunner-theme
+omarchy theme install https://github.com/Pierre-Aoki/omarchy-netrunner-theme
 omarchy theme set netrunner
 ```
 
