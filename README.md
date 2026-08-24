@@ -75,8 +75,9 @@ darker derivative instead (`#5c0419`, 4.40:1).
 
 ## Backgrounds
 
-Six, all 3840x2160, all generated — no downloaded or third-party imagery, so
-everything here is redistributable under the licence below.
+Six generated ones, all 3840x2160, plus six collected from wallhaven. Only the
+generated set is original work covered by the licence below — see
+[CREDITS.md](CREDITS.md) for the provenance of the rest.
 
 **Abstract**
 
@@ -99,6 +100,19 @@ paths, not derivative fan art.
 The three figurative ones ship with their generators in [`tools/`](tools/) —
 Python-generated SVG rasterised with `rsvg-convert`. The three abstract ones
 were produced the same way; their generator scripts were not kept.
+
+**Collected** — six wallpapers from [wallhaven.cc](https://wallhaven.cc/),
+named `wallhaven-<id>`. They are not mine and not MIT-licensed; each one is
+credited in [CREDITS.md](CREDITS.md), and any creator who wants theirs removed
+only has to ask. Note that `wallhaven-m3qwjm` is tagged *sketchy* on wallhaven
+— fine for a personal desktop, worth knowing before it turns up on a lock
+screen at work.
+
+If you would rather run the theme on original artwork only:
+
+```bash
+rm ~/.config/omarchy/themes/netrunner/backgrounds/wallhaven-*
+```
 
 Cycle with `omarchy theme bg next`. To add your own backgrounds without
 touching the theme directory (and without a merge conflict on the next `git
@@ -129,5 +143,9 @@ there is nothing extra to install.
 
 ## Licence
 
-[MIT](LICENSE). The backgrounds are original work and are covered by the same
-licence.
+[MIT](LICENSE) — the palette, the plugins, the greeter, the generators, and the
+six generated backgrounds.
+
+**Except** the `backgrounds/wallhaven-*` files, which are third-party work
+included with attribution and no claim of ownership. See
+[CREDITS.md](CREDITS.md).
