@@ -41,6 +41,20 @@ backup() {
   say "backed up $path -> $dest"
 }
 
+backup_plugin() {
+  # Plugin backups MUST be hidden. PluginRegistry.rescan() globs
+  # ~/.config/omarchy/plugins/*/ and registers every directory holding a
+  # manifest.json, so a plain `netrunner.lock.bak.<epoch>` beside the original
+  # would register a second plugin under the same id. A leading dot keeps it
+  # out of the glob -- the same convention `omarchy plugin clone` uses.
+  local id="$1"
+  local src="$CONFIG/plugins/$id"
+  [ -e "$src" ] || return 0
+  local dest="$CONFIG/plugins/.$id.bak.$(date +%s)"
+  cp -a "$src" "$dest"
+  say "backed up $id -> $dest"
+}
+
 # --- shell.json -------------------------------------------------------------
 # A user shell.json REPLACES the shipped defaults outright -- the shell does not
 # deep-merge (see applyShellConfig in $OMARCHY_PATH/shell/shell.qml). So when no
@@ -66,7 +80,7 @@ install_plugins() {
   need jq
   mkdir -p "$CONFIG/plugins"
   for p in "${PLUGINS[@]}"; do
-    backup "$CONFIG/plugins/$p"
+    backup_plugin "$p"
     rm -rf "$CONFIG/plugins/$p"
     cp -a "$EXTRAS/plugins/$p" "$CONFIG/plugins/$p"
     say "installed $p"
