@@ -11,6 +11,11 @@ OMARCHY_PATH="${OMARCHY_PATH:-/usr/share/omarchy}"
 CONFIG="$HOME/.config/omarchy"
 SHELL_JSON="$CONFIG/shell.json"
 PLUGINS=(netrunner.lock netrunner.menu)
+PLUGIN_STATE_DIR="$CONFIG/.netrunner-extras-state"
+SDDM_THEME_DIR="/usr/share/sddm/themes/netrunner"
+SDDM_CONFIG_DIR="/etc/sddm.conf.d"
+SDDM_CONFIG="$SDDM_CONFIG_DIR/10-theme.conf"
+SDDM_STATE_DIR="/var/lib/omarchy-netrunner-theme"
 
 say()  { printf '\033[1m==>\033[0m %s\n' "$*"; }
 warn() { printf '\033[33m==>\033[0m %s\n' "$*" >&2; }
@@ -41,18 +46,77 @@ backup() {
   say "backed up $path -> $dest"
 }
 
-backup_plugin() {
-  # Plugin backups MUST be hidden. PluginRegistry.rescan() globs
-  # ~/.config/omarchy/plugins/*/ and registers every directory holding a
-  # manifest.json, so a plain `netrunner.lock.bak.<epoch>` beside the original
-  # would register a second plugin under the same id. A leading dot keeps it
-  # out of the glob -- the same convention `omarchy plugin clone` uses.
-  local id="$1"
-  local src="$CONFIG/plugins/$id"
-  [ -e "$src" ] || return 0
-  local dest="$CONFIG/plugins/.$id.bak.$(date +%s)"
-  cp -a "$src" "$dest"
-  say "backed up $id -> $dest"
+# Keep one stable snapshot of the state that predates Netrunner. Reinstalling
+# must not replace it with a snapshot of an already-patched configuration.
+snapshot_plugins() {
+  [ ! -f "$PLUGIN_STATE_DIR/version" ] || return 0
+  { [ ! -e "$PLUGIN_STATE_DIR" ] && [ ! -L "$PLUGIN_STATE_DIR" ]; } || die "incomplete plugin snapshot at $PLUGIN_STATE_DIR; move it aside and retry"
+
+  mkdir -p "$CONFIG"
+  local tmp
+  tmp="$(mktemp -d "$CONFIG/.netrunner-extras-state.tmp.XXXXXX")"
+  mkdir -p "$tmp/plugins"
+
+  if [ -e "$SHELL_JSON" ] || [ -L "$SHELL_JSON" ]; then
+    cp -a -- "$SHELL_JSON" "$tmp/shell.json"
+    : > "$tmp/shell-json.present"
+  else
+    : > "$tmp/shell-json.absent"
+  fi
+
+  local p src
+  for p in "${PLUGINS[@]}"; do
+    src="$CONFIG/plugins/$p"
+    if [ -e "$src" ] || [ -L "$src" ]; then
+      cp -a -- "$src" "$tmp/plugins/$p"
+      : > "$tmp/$p.present"
+    else
+      : > "$tmp/$p.absent"
+    fi
+  done
+
+  printf '1\n' > "$tmp/version"
+  mv -- "$tmp" "$PLUGIN_STATE_DIR"
+  say "saved the pre-Netrunner plugin state"
+}
+
+restore_plugins_snapshot() {
+  [ -f "$PLUGIN_STATE_DIR/version" ] || return 1
+
+  local p dest
+  for p in "${PLUGINS[@]}"; do
+    if [ -e "$PLUGIN_STATE_DIR/$p.present" ]; then
+      [ ! -e "$PLUGIN_STATE_DIR/$p.absent" ] || die "invalid plugin snapshot for $p"
+      [ -e "$PLUGIN_STATE_DIR/plugins/$p" ] || [ -L "$PLUGIN_STATE_DIR/plugins/$p" ] || die "missing plugin snapshot for $p"
+    else
+      [ -e "$PLUGIN_STATE_DIR/$p.absent" ] || die "invalid plugin snapshot for $p"
+    fi
+  done
+  if [ -e "$PLUGIN_STATE_DIR/shell-json.present" ]; then
+    [ ! -e "$PLUGIN_STATE_DIR/shell-json.absent" ] || die "invalid shell.json snapshot"
+    [ -e "$PLUGIN_STATE_DIR/shell.json" ] || [ -L "$PLUGIN_STATE_DIR/shell.json" ] || die "missing shell.json snapshot"
+  else
+    [ -e "$PLUGIN_STATE_DIR/shell-json.absent" ] || die "invalid shell.json snapshot"
+  fi
+
+  mkdir -p "$CONFIG/plugins"
+  for p in "${PLUGINS[@]}"; do
+    dest="$CONFIG/plugins/$p"
+    rm -rf -- "$dest"
+    if [ -e "$PLUGIN_STATE_DIR/$p.present" ]; then
+      cp -a -- "$PLUGIN_STATE_DIR/plugins/$p" "$dest"
+    fi
+  done
+
+  [ ! -d "$SHELL_JSON" ] || [ -L "$SHELL_JSON" ] || die "$SHELL_JSON unexpectedly became a directory"
+  rm -f -- "$SHELL_JSON"
+  if [ -e "$PLUGIN_STATE_DIR/shell-json.present" ]; then
+    cp -a -- "$PLUGIN_STATE_DIR/shell.json" "$SHELL_JSON"
+  fi
+
+  rm -rf -- "$PLUGIN_STATE_DIR"
+  say "restored the exact pre-Netrunner plugin state"
+  return 0
 }
 
 # --- shell.json -------------------------------------------------------------
@@ -79,10 +143,10 @@ patch_shell_json() {
 install_plugins() {
   need jq
   mkdir -p "$CONFIG/plugins"
+  snapshot_plugins
   for p in "${PLUGINS[@]}"; do
-    backup_plugin "$p"
-    rm -rf "$CONFIG/plugins/$p"
-    cp -a "$EXTRAS/plugins/$p" "$CONFIG/plugins/$p"
+    rm -rf -- "$CONFIG/plugins/$p"
+    cp -a -- "$EXTRAS/plugins/$p" "$CONFIG/plugins/$p"
     say "installed $p"
   done
 
@@ -106,6 +170,11 @@ install_plugins() {
 
 uninstall_plugins() {
   need jq
+  if restore_plugins_snapshot; then
+    return 0
+  fi
+
+  warn "no pre-install snapshot found; using the legacy best-effort cleanup"
   for p in "${PLUGINS[@]}"; do
     if [ -e "$CONFIG/plugins/$p" ]; then
       rm -rf "$CONFIG/plugins/$p"
@@ -125,21 +194,78 @@ uninstall_plugins() {
   say "shell.json restored to the stock lock screen and menu"
 }
 
+snapshot_sddm() {
+  if sudo test -f "$SDDM_STATE_DIR/snapshot.complete"; then
+    return 0
+  fi
+  if sudo test -e "$SDDM_STATE_DIR" || sudo test -L "$SDDM_STATE_DIR"; then
+    die "incomplete SDDM snapshot at $SDDM_STATE_DIR; inspect or remove it and retry"
+  fi
+
+  sudo install -d -m 0700 "$SDDM_STATE_DIR"
+
+  if sudo test -e "$SDDM_CONFIG" || sudo test -L "$SDDM_CONFIG"; then
+    sudo cp -a -- "$SDDM_CONFIG" "$SDDM_STATE_DIR/10-theme.conf"
+    sudo touch "$SDDM_STATE_DIR/config.present"
+  else
+    sudo touch "$SDDM_STATE_DIR/config.absent"
+  fi
+
+  if sudo test -e "$SDDM_THEME_DIR" || sudo test -L "$SDDM_THEME_DIR"; then
+    sudo cp -a -- "$SDDM_THEME_DIR" "$SDDM_STATE_DIR/theme"
+    sudo touch "$SDDM_STATE_DIR/theme.present"
+  else
+    sudo touch "$SDDM_STATE_DIR/theme.absent"
+  fi
+
+  printf '1\n' | sudo tee "$SDDM_STATE_DIR/snapshot.complete" >/dev/null
+  say "saved the pre-Netrunner SDDM state"
+}
+
 install_sddm() {
   [ -d "$EXTRAS/sddm/netrunner" ] || die "extras/sddm/netrunner is missing"
   say "installing the SDDM greeter (sudo required)"
-  sudo install -d /usr/share/sddm/themes/netrunner
-  sudo cp -a "$EXTRAS/sddm/netrunner/." /usr/share/sddm/themes/netrunner/
-  sudo install -d /etc/sddm.conf.d
-  printf '[Theme]\nCurrent=netrunner\n' | sudo tee /etc/sddm.conf.d/10-theme.conf >/dev/null
+  snapshot_sddm
+  sudo rm -rf -- "$SDDM_THEME_DIR"
+  sudo install -d "$SDDM_THEME_DIR"
+  sudo cp -a -- "$EXTRAS/sddm/netrunner/." "$SDDM_THEME_DIR/"
+  sudo install -d "$SDDM_CONFIG_DIR"
+  printf '[Theme]\nCurrent=netrunner\n' | sudo tee "$SDDM_CONFIG" >/dev/null
   say "SDDM greeter installed and selected (takes effect at the next login screen)"
 }
 
 uninstall_sddm() {
   say "removing the SDDM greeter (sudo required)"
-  sudo rm -rf /usr/share/sddm/themes/netrunner
-  sudo rm -f /etc/sddm.conf.d/10-theme.conf
-  say "SDDM reverted to its default greeter"
+
+  if sudo test -f "$SDDM_STATE_DIR/snapshot.complete"; then
+    if sudo test -f "$SDDM_STATE_DIR/config.present"; then
+      sudo test ! -e "$SDDM_STATE_DIR/config.absent" || die "invalid SDDM config snapshot"
+      { sudo test -e "$SDDM_STATE_DIR/10-theme.conf" || sudo test -L "$SDDM_STATE_DIR/10-theme.conf"; } || die "missing SDDM config snapshot"
+    else
+      sudo test -f "$SDDM_STATE_DIR/config.absent" || die "invalid SDDM config snapshot"
+    fi
+    if sudo test -f "$SDDM_STATE_DIR/theme.present"; then
+      sudo test ! -e "$SDDM_STATE_DIR/theme.absent" || die "invalid SDDM theme snapshot"
+      { sudo test -e "$SDDM_STATE_DIR/theme" || sudo test -L "$SDDM_STATE_DIR/theme"; } || die "missing SDDM theme snapshot"
+    else
+      sudo test -f "$SDDM_STATE_DIR/theme.absent" || die "invalid SDDM theme snapshot"
+    fi
+
+    sudo rm -rf -- "$SDDM_THEME_DIR"
+    sudo rm -f -- "$SDDM_CONFIG"
+    if sudo test -f "$SDDM_STATE_DIR/config.present"; then
+      sudo cp -a -- "$SDDM_STATE_DIR/10-theme.conf" "$SDDM_CONFIG"
+    fi
+    if sudo test -f "$SDDM_STATE_DIR/theme.present"; then
+      sudo cp -a -- "$SDDM_STATE_DIR/theme" "$SDDM_THEME_DIR"
+    fi
+    sudo rm -rf -- "$SDDM_STATE_DIR"
+    say "restored the exact pre-Netrunner SDDM state"
+  else
+    warn "no pre-install SDDM snapshot found; leaving $SDDM_CONFIG untouched"
+    warn "select another greeter before removing that file manually"
+    warn "the Netrunner greeter directory was also left in place"
+  fi
 }
 
 restart_shell() {
@@ -169,10 +295,8 @@ done
 if [ "$uninstall" = 1 ]; then
   # --uninstall on its own removes the plugins; --sddm widens it to the greeter.
   [ "$do_sddm" = 1 ] && uninstall_sddm
-  if [ "$do_sddm" = 0 ] || [ "$do_plugins" = 1 ]; then
-    uninstall_plugins
-    restart_shell
-  fi
+  uninstall_plugins
+  restart_shell
   exit 0
 fi
 

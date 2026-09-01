@@ -30,8 +30,13 @@ Then runs `omarchy restart shell`. A restart, not a hot-reload: the plugin
 reloader does not rebuild bar-widget instances, so a swapped menu widget would
 otherwise not appear until the next reboot.
 
-Anything it displaces is copied to `<file>.bak.<epoch>` first, `shell.json`
-included. Re-running is safe — the edits are idempotent.
+Before the first install, the complete plugin and `shell.json` state is saved
+under `~/.config/omarchy/.netrunner-extras-state/`. Re-running does not replace
+that original snapshot. Uninstall uses it to restore files and registrations
+exactly as they were, including an absent `shell.json` or pre-existing plugins.
+
+Older installations made before snapshot support fall back to the previous
+best-effort cleanup and print a warning.
 
 **One caveat about `shell.json`.** A user `shell.json` *replaces* the shipped
 defaults outright; the shell does not deep-merge the two (see
@@ -45,6 +50,12 @@ Copies the greeter to `/usr/share/sddm/themes/netrunner/` and writes
 `/etc/sddm.conf.d/10-theme.conf` with `Current=netrunner`. Both need `sudo`.
 Takes effect at the next login screen.
 
+The first install snapshots any existing greeter directory and
+`10-theme.conf` under `/var/lib/omarchy-netrunner-theme/`. Reinstalling keeps
+that original snapshot; uninstall restores it exactly. An older installation
+without a snapshot leaves `10-theme.conf` untouched and tells you to select a
+different greeter manually rather than deleting an unknown configuration.
+
 `Main.qml` scales off `u = min(width/1920, height/1080)`, so it holds from
 1920x1080 up. It picks its session list defensively: entries are sorted to put
 `omarchy.desktop` ahead of `hyprland-uwsm.desktop` (both match "uwsm", and scan
@@ -53,9 +64,9 @@ because it is absent in some SDDM builds.
 
 ## Undoing it
 
-`extras/install.sh --uninstall` removes the plugins and restores the stock lock
-screen and menu — it round-trips `shell.json` back to exactly what it was.
-Add `--sddm` to also remove the greeter and its config file.
+`extras/install.sh --uninstall` removes the plugins and restores the exact
+pre-install plugin and `shell.json` state. Add `--sddm` to restore the previous
+greeter directory and SDDM config as well.
 
 ## The accessibility split, if you edit these
 
