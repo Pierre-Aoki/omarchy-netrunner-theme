@@ -104,19 +104,49 @@ Item {
   readonly property color hudLine: Util.alpha(root.foreground, 0.85)
   readonly property color hudFaint: Util.alpha(root.foreground, 0.30)
   readonly property color hudFill: Util.alpha(root.background, 0.97)
+  // Géométrie des lignes « quickhack ».
+  //
+  // Liste droite : toutes les lignes partagent le même retrait. Seule celle
+  // sous le curseur en sort, des deux côtés — c'est le seul déplacement
+  // horizontal qui subsiste, et il ne dépend que de la sélection.
+  readonly property int qhBase: Style.space(10)
+  readonly property int qhCut: Style.space(9)
+  // Habillage de la carte : coque chanfreinée, règle graduée, équerres,
+  // balayage de scan. À false il ne reste que l'en-tête et les options, sans
+  // rien derrière — c'est le mode à l'essai.
+  readonly property bool cardChrome: false
+  // Décalage horizontal de la carte, en fraction de la largeur de l'écran.
+  // 0 = centrée. La compensation optique qui existait ici n'a plus d'objet :
+  // sans arc, les options ne penchent plus d'un côté dans la carte.
+  readonly property real cardShift: 0
+  // Réduction d'ensemble du menu. Appliquée en `scale` sur la carte plutôt
+  // qu'en rabotant les jetons de Style : les tailles de police viennent du
+  // singleton partagé par tout le shell, on ne peut pas les réduire ici sans
+  // les réduire partout — un menu aux boîtes rétrécies mais au texte intact
+  // paraîtrait serré, pas plus petit.
+  readonly property real menuScale: 0.85
+  // Fond de l'en-tête. Même matière que les tuiles — opaque, teintée du
+  // crimson du thème — mais un cran plus présente pour que la bande de
+  // recherche se distingue des options.
+  readonly property color headerPlate: Qt.tint(root.background, Util.alpha(root.foreground, 0.11))
+
   property int contentMargin: Style.spacing.panelPadding
   property int headerHeight: Math.max(Style.space(34), Style.font.title + Style.spacing.controlPaddingY * 2) + Style.space(20)
   property int contentSpacing: Style.spacing.md
-  property int baseRowHeight: Math.max(Style.space(50), Style.font.body + Style.spacing.rowPaddingX * 2)
-  property int detailRowHeight: Math.max(Style.space(58), Style.font.body + Style.font.caption + Style.spacing.rowPaddingX * 2)
+  // Plus hautes qu'en amont : chaque ligne est désormais un cadre, et un
+  // cadre collé à son texte se lit comme une erreur de mise en page.
+  property int baseRowHeight: Math.max(Style.space(54), Style.font.body + Style.spacing.rowPaddingX * 2)
+  property int detailRowHeight: Math.max(Style.space(74), Style.font.body + Style.font.caption + Style.spacing.rowPaddingX * 2)
   // How much of the first hidden row stays visible at the fold — enough to
   // read as a cut-off row rather than a bottom border.
   property int rowPeek: Math.round(baseRowHeight * 0.55)
-  property int rowSpacing: Style.spacing.xs
+  // Les boîtes doivent respirer : au ras l'une de l'autre elles refont un
+  // bloc continu, et l'arc se lit alors comme un défaut d'alignement.
+  property int rowSpacing: Style.space(10)
   property int dividerHeight: Style.space(17)
   property bool searchDivider: false
   property int layoutSerial: 0
-  property int cardWidth: Math.min(root.dmenuActive ? Style.space(root.dmenuWidth) : ((root.activeMenu === "trigger.capture.screenrecord" || root.activeMenu === "style.font") ? Style.space(520) : Style.space(300)), panel.width - Style.gapsOut * 2)
+  property int cardWidth: Math.min(root.dmenuActive ? Style.space(root.dmenuWidth) : ((root.activeMenu === "trigger.capture.screenrecord" || root.activeMenu === "style.font") ? Style.space(520) : Style.space(340)), panel.width - Style.gapsOut * 2)
   property int visibleRowsHeight: root.dmenuActive ? dmenuRowListHeight(layoutSerial, displayModel.count, filterText) : rowListHeight(layoutSerial, displayModel.count, filterText, searchDivider)
   property int cardHeight: root.dmenuActive
     ? Math.min(contentMargin * 2 + headerHeight + (mode === "input" ? 0 : contentSpacing + visibleRowsHeight), panel.height - Style.gapsOut * 2)
@@ -1066,18 +1096,25 @@ Item {
       height: Math.min(root.cardHeight, panel.height - Style.gapsOut - panel.effectiveCardTop)
       radius: 0
       anchors.horizontalCenter: parent.horizontalCenter
+      anchors.horizontalCenterOffset: -Math.round(panel.width * root.cardShift)
       y: panel.effectiveCardTop
+      scale: root.menuScale
+      // Autour du centre et non du haut : le menu rétrécit sur place au lieu
+      // de remonter vers son bord supérieur.
+      transformOrigin: Item.Center
       color: "transparent"
       borderSpec: Border.none()
       padding: root.contentMargin
-      // Gouttière à gauche : la place de la règle graduée.
-      leftPadding: root.contentMargin + Style.space(14)
+      // Gouttière à gauche : la place de la règle graduée. Sans habillage il
+      // n'y a plus de règle, donc plus de gouttière à lui réserver.
+      leftPadding: root.contentMargin + (root.cardChrome ? Style.space(14) : 0)
 
       // Coque à coins coupés : même géométrie que les fenêtres Hyprland
       // (rounding_power = 1) et que l'écran de verrouillage.
       ChamferBox {
         anchors.fill: parent
         z: -2
+        visible: root.cardChrome
         cut: root.chamferCut
         lineW: 1.5
         stroke: root.hudLine
@@ -1087,6 +1124,7 @@ Item {
       // Règle graduée dans la gouttière, comme sur l'écran de verrouillage.
       Column {
         z: -1
+        visible: root.cardChrome
         anchors.left: parent.left
         anchors.leftMargin: Style.space(10)
         anchors.verticalCenter: parent.verticalCenter
@@ -1115,7 +1153,7 @@ Item {
         id: scanSweep
         anchors.fill: parent
         z: 10
-        visible: sweepAnim.running
+        visible: root.cardChrome && sweepAnim.running
 
         property real sweepProgress: 0
         readonly property real bandHeight: Style.space(90)
@@ -1177,7 +1215,7 @@ Item {
 
       // Équerres sur les deux angles restés droits.
       Repeater {
-        model: 2
+        model: root.cardChrome ? 2 : 0
         Item {
           id: bracket
           required property int index
@@ -1289,10 +1327,43 @@ Item {
         spacing: root.contentSpacing
 
         Rectangle {
+          id: header
           width: parent.width
           height: root.headerHeight
           radius: root.cornerRadius
           color: "transparent"
+
+          // Plaque opaque sous la zone de saisie. Les marges négatives la
+          // font déborder jusqu'aux bords de la carte : sans elles le texte
+          // se poserait pile sur l'arête de la plaque, sans respiration.
+          //
+          // Elle descend d'un `contentSpacing` de plus que l'en-tête et s'y
+          // éteint en dégradé. Une plaque à bord franc trancherait net au
+          // milieu du vide qui la sépare de la première option, et on lirait
+          // un panneau — ce qu'on vient justement de retirer. Le fondu se
+          // consomme donc entièrement dans cet écart.
+          //
+          // Rendue derrière la liste sans z-index : la liste est un frère
+          // POSTÉRIEUR dans la colonne, elle passe donc naturellement dessus.
+          ChamferBox {
+            z: -1
+            anchors.fill: parent
+            anchors.topMargin: -card.contentTopInset
+            anchors.leftMargin: -card.contentLeftInset
+            anchors.rightMargin: -card.contentRightInset
+            anchors.bottomMargin: -root.contentSpacing
+            cut: root.qhCut
+            cutTL: true; cutTR: false; cutBR: false; cutBL: false
+            lineW: 0
+            fillGradient: [
+              [0.0,  root.headerPlate],
+              [0.74, root.headerPlate],
+              // Vers la même teinte à alpha nul, et non vers le noir : un
+              // fondu vers "transparent" au sens CSS passerait par du noir
+              // et laisserait une ombre sale au-dessus des options.
+              [1.0,  Util.alpha(root.headerPlate, 0)]
+            ]
+          }
 
           // Où l'on se trouve dans l'arbre, en petit au-dessus de l'invite.
           Text {
@@ -1408,139 +1479,186 @@ Item {
               width: ListView.view.width
               height: root.rowHeightForDetail(row.detail)
               radius: 0
-              color: row.hasCursor ? root.selectedBackground : "transparent"
-              borderSpec: row.hasCursor ? root.selectedBorderSpec : Border.none()
+              color: "transparent"
+              borderSpec: Border.none()
 
-              // Barre d'accent de la ligne sous le curseur. Le rectangle
-              // existait déjà en amont, simplement masqué — on le rallume.
-              Rectangle {
-                visible: row.hasCursor
-                width: Style.space(4)
-                height: parent.height - Style.space(18)
-                radius: 0
-                color: root.selectedBackground
-                anchors.left: parent.left
-                anchors.leftMargin: root.rowReservedBorderLeft + Style.space(8)
-                anchors.verticalCenter: parent.verticalCenter
-              }
+              // ── Ligne « quickhack » ───────────────────────────────────
+              // Chaque entrée est sa propre boîte, comme la liste de
+              // quickhacks de Cyberpunk 2077 : cadre fin à coin coupé,
+              // barre d'accent à gauche, tuile d'icône à droite.
+              //
+              // La ligne sous le curseur RESSORT des deux côtés au lieu de
+              // seulement changer de fond. C'est ce décalage qui fait la
+              // lecture du jeu — la couleur seule ne suffit pas, la liste
+              // reste alors une liste ordinaire.
+              readonly property color qhInk: row.hasCursor ? root.selectedText : root.foreground
+              readonly property color qhStroke: row.hasCursor ? root.selectedText : Util.alpha(root.foreground, 0.34)
+              // Fond OPAQUE, pas un voile : sans coque derrière, une tuile
+              // translucide laisse lire le bureau au travers du libellé.
+              // `Qt.tint` compose la teinte sur un fond déjà opaque et rend
+              // une couleur opaque — poser directement une couleur alphaïsée
+              // rendrait la transparence.
+              readonly property color qhFill: row.hasCursor
+                ? Qt.tint(root.background, Util.alpha(root.selectedText, 0.16))
+                : Qt.tint(root.background, Util.alpha(root.foreground, 0.07))
+              // La ligne sous le curseur sort du rang des deux côtés, au lieu
+              // de changer seulement de couleur.
+              //
+              // Sans transition, volontairement. `qhLead` ne dépend que de la
+              // sélection, mais la sélection est elle aussi remaniée pendant
+              // la double construction du menu à l'ouverture : le modèle est
+              // vidé puis rerempli, et le curseur repasse par là. Une
+              // transition de 110 ms suffisait à rendre ce passage visible.
+              readonly property real qhLead: row.hasCursor ? root.qhBase : 0
 
-              Text {
-                id: iconText
-                visible: row.hasIcon && !row.isApp
-                text: row.icon
-                color: row.hasCursor ? root.selectedText : root.foreground
-                font.family: row.iconFont.length > 0 ? row.iconFont : root.fontFamily
-                font.pixelSize: Style.font.iconLarge
-                width: Style.space(36)
-                horizontalAlignment: Text.AlignHCenter
-                verticalAlignment: Text.AlignVCenter
-                anchors.left: parent.left
-                anchors.leftMargin: root.rowReservedBorderLeft + Style.space(8)
-                y: contentColumn.y + labelText.y + (labelText.height - height) / 2
-              }
+              Item {
+                id: qhBox
+                x: root.qhBase - row.qhLead
+                width: Math.max(0, row.width - 2 * root.qhBase + 2 * row.qhLead)
+                anchors.top: parent.top
+                anchors.bottom: parent.bottom
 
-              Image {
-                id: appIconImage
-                visible: row.isApp
-                width: Style.font.iconLarge
-                height: Style.font.iconLarge
-                fillMode: Image.PreserveAspectFit
-                // Decode at physical pixels — a logical-size decode leaves
-                // PNG icons upscaled and blurry on HiDPI displays.
-                sourceSize.width: width * Screen.devicePixelRatio
-                sourceSize.height: height * Screen.devicePixelRatio
-                source: row.isApp && root.appLibrary ? root.appLibrary.iconSource(row.appIcon) : ""
-                asynchronous: true
-                anchors.left: parent.left
-                anchors.leftMargin: root.rowReservedBorderLeft + Style.space(8) + (Style.space(36) - width) / 2
-                y: contentColumn.y + labelText.y + (labelText.height - height) / 2
-              }
+                ChamferBox {
+                  anchors.fill: parent
+                  z: -1
+                  cut: root.qhCut
+                  lineW: row.hasCursor ? 1.5 : 1
+                  stroke: row.qhStroke
+                  fillColor: row.qhFill
+                }
 
-              Column {
-                id: contentColumn
-                anchors.left: row.hasIcon ? iconText.right : parent.left
-                anchors.leftMargin: row.hasIcon ? Style.space(6) : root.rowReservedBorderLeft + Style.space(18)
-                anchors.right: trail.left
-                anchors.rightMargin: Style.space(6)
-                anchors.verticalCenter: parent.verticalCenter
-                spacing: Style.space(3)
+                // Barre d'accent. Elle démarre sous la coupe haut-gauche,
+                // sinon elle déborde de la silhouette du cadre.
+                Rectangle {
+                  id: qhAccent
+                  width: row.hasCursor ? Style.space(4) : Style.space(2)
+                  anchors.left: parent.left
+                  anchors.top: parent.top
+                  anchors.topMargin: root.qhCut
+                  anchors.bottom: parent.bottom
+                  color: row.qhInk
+                  opacity: row.hasCursor ? 1 : 0.55
+                }
 
+                // Tuile d'icône à droite, cadrée comme dans le jeu — c'est
+                // elle qui remplace l'icône jadis posée à gauche du libellé.
+                Item {
+                  id: iconTile
+                  visible: row.hasIcon
+                  width: Style.space(30)
+                  height: Style.space(30)
+                  anchors.right: parent.right
+                  anchors.rightMargin: Style.space(9)
+                  anchors.verticalCenter: parent.verticalCenter
+
+                  ChamferBox {
+                    anchors.fill: parent
+                    cut: Style.space(7)
+                    lineW: 1
+                    stroke: Util.alpha(row.qhInk, row.hasCursor ? 0.9 : 0.4)
+                    // Opaque elle aussi, et un cran plus claire que la tuile
+                    // qui la porte pour rester détachée du fond.
+                    fillColor: Qt.tint(row.qhFill, Util.alpha(row.qhInk, 0.12))
+                  }
+
+                  Text {
+                    visible: !row.isApp
+                    anchors.centerIn: parent
+                    text: row.icon
+                    color: row.qhInk
+                    font.family: row.iconFont.length > 0 ? row.iconFont : root.fontFamily
+                    font.pixelSize: Style.font.iconLarge
+                  }
+
+                  Image {
+                    id: appIconImage
+                    visible: row.isApp
+                    anchors.centerIn: parent
+                    width: Style.font.iconLarge
+                    height: Style.font.iconLarge
+                    fillMode: Image.PreserveAspectFit
+                    // Decode at physical pixels — a logical-size decode leaves
+                    // PNG icons upscaled and blurry on HiDPI displays.
+                    sourceSize.width: width * Screen.devicePixelRatio
+                    sourceSize.height: height * Screen.devicePixelRatio
+                    source: row.isApp && root.appLibrary ? root.appLibrary.iconSource(row.appIcon) : ""
+                    asynchronous: true
+                  }
+                }
+
+                // Le « coût » de l'entrée : le nombre de sous-entrées, à la
+                // place où le jeu affiche la RAM. Pour un lien, la flèche de
+                // sortie — il quitte le menu au lieu d'y descendre.
                 Text {
-                  id: labelText
-                  width: parent.width
-                  text: row.label
-                  color: row.hasCursor ? root.selectedText : root.foreground
+                  id: qhCount
+                  visible: (row.kind === "menu" && row.childCount > 0) || row.kind === "link"
+                  text: row.kind === "link" ? "↗" : row.childCount
+                  color: row.qhInk
+                  opacity: row.hasCursor ? 0.95 : 0.5
                   font.family: root.fontFamily
                   font.pixelSize: Style.font.heading
-                  font.weight: Font.Medium
-                  elide: Text.ElideRight
-                }
-
-                Text {
-                  width: parent.width
-                  text: row.detail
-                  visible: (root.filterText || row.kind === "dmenu") && row.detail.length > 0
-                  color: root.foreground
-                  opacity: 0.52
-                  font.family: root.fontFamily
-                  font.pixelSize: Style.font.bodySmall
-                  elide: Text.ElideRight
-                }
-              }
-
-              Row {
-                id: trail
-                width: Style.space(20)
-                anchors.right: parent.right
-                anchors.rightMargin: root.rowReservedBorderRight + Style.space(8)
-                y: contentColumn.y + labelText.y + (labelText.height - height) / 2
-                spacing: 0
-
-                Text {
-                  visible: false
-                  text: row.childCount
-                  color: root.foreground
-                  opacity: 0.45
-                  font.family: root.fontFamily
-                  font.pixelSize: Style.font.body
+                  anchors.right: iconTile.visible ? iconTile.left : parent.right
+                  anchors.rightMargin: iconTile.visible ? Style.space(8) : Style.space(12)
                   anchors.verticalCenter: parent.verticalCenter
                 }
 
-                // Flèche HUD : un trait qui court puis un chevron, au lieu
-                // du « › » typographique.
-                Canvas {
-                  id: hudArrow
-                  width: Style.space(18)
-                  height: Style.space(14)
+                Column {
+                  id: contentColumn
+                  anchors.left: qhAccent.right
+                  anchors.leftMargin: Style.space(10)
+                  anchors.right: qhCount.visible ? qhCount.left : (iconTile.visible ? iconTile.left : parent.right)
+                  anchors.rightMargin: Style.space(8)
                   anchors.verticalCenter: parent.verticalCenter
-                  visible: row.kind === "menu" || row.kind === "link"
-                  opacity: row.hasCursor ? 1.0 : 0.38
-                  Behavior on opacity { NumberAnimation { duration: 140 } }
+                  spacing: Style.space(3)
 
-                  readonly property color ink: row.hasCursor ? root.selectedText : root.foreground
-                  onInkChanged: hudArrow.requestPaint()
-                  onWidthChanged: hudArrow.requestPaint()
-                  onHeightChanged: hudArrow.requestPaint()
+                  Text {
+                    id: labelText
+                    width: parent.width
+                    // Capitales sauf en mode dmenu : les listes dmenu
+                    // servent aussi à choisir des chemins et des noms de
+                    // fichiers, que la casse forcée rendrait faux à l'œil.
+                    text: row.kind === "dmenu" ? row.label : row.label.toUpperCase()
+                    color: row.qhInk
+                    font.family: root.fontFamily
+                    font.pixelSize: Style.font.heading
+                    font.weight: Font.Medium
+                    font.letterSpacing: 1
+                    elide: Text.ElideRight
+                  }
 
-                  onPaint: {
-                    var ctx = hudArrow.getContext("2d")
-                    ctx.reset()
-                    ctx.strokeStyle = hudArrow.ink
-                    ctx.lineWidth = 1.5
-                    var midY = hudArrow.height / 2
-                    var notch = Math.round(hudArrow.height * 0.30)
-                    var back = hudArrow.width - notch - 1
+                  // Étiquette encadrée sous le libellé — l'équivalent des
+                  // « READY / TRACEABLE » du jeu. On n'y met que de
+                  // l'information réelle : la provenance de l'entrée quand
+                  // on cherche, sinon rien.
+                  Item {
+                    id: qhTag
+                    readonly property real maxWidth: contentColumn.width
+                    visible: qhTagText.text.length > 0
+                    width: Math.min(qhTag.maxWidth, qhTagText.implicitWidth + Style.space(12))
+                    height: qhTagText.implicitHeight + Style.space(5)
 
-                    ctx.beginPath()
-                    ctx.moveTo(0, midY)
-                    ctx.lineTo(back - 2, midY)
-                    ctx.stroke()
+                    Rectangle {
+                      anchors.fill: parent
+                      color: Util.alpha(row.qhInk, 0.08)
+                      border.width: 1
+                      border.color: Util.alpha(row.qhInk, 0.45)
+                    }
 
-                    ctx.beginPath()
-                    ctx.moveTo(back - notch, midY - notch)
-                    ctx.lineTo(hudArrow.width - 1, midY)
-                    ctx.lineTo(back - notch, midY + notch)
-                    ctx.stroke()
+                    Text {
+                      id: qhTagText
+                      anchors.centerIn: parent
+                      width: qhTag.width - Style.space(12)
+                      text: (root.filterText || row.kind === "dmenu") && row.detail.length > 0
+                            ? row.detail.toUpperCase()
+                            : (row.kind === "link" ? "LINK" : "")
+                      color: row.qhInk
+                      opacity: 0.85
+                      font.family: root.fontFamily
+                      font.pixelSize: Style.font.caption
+                      font.letterSpacing: 1.5
+                      elide: Text.ElideRight
+                      horizontalAlignment: Text.AlignHCenter
+                    }
                   }
                 }
               }
