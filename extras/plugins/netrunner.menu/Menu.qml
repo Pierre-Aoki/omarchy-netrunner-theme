@@ -1368,6 +1368,21 @@ Item {
           // Où l'on se trouve dans l'arbre, en petit au-dessus de l'invite.
           Text {
             id: hudRoute
+            // Format épinglé en clair sur TOUS les Text de ce fichier, y compris ceux
+            // dont le texte est aujourd'hui littéral.
+            //
+            // Sans `textFormat`, Qt devine : un `Text` bascule en texte enrichi dès que
+            // la chaîne ressemble à du balisage (Qt::mightBeRichText). Un texte enrichi
+            // charge les ressources qu'on lui donne, `<img src="http://…">` compris — et
+            // ce qui s'affiche ici vient de dmenu, de noms d'applications et de titres
+            // de fenêtres, donc d'ailleurs que d'ici.
+            //
+            // Épinglé partout, pas seulement sur les liaisons dynamiques : le jour où
+            // l'un de ces libellés littéraux devient une liaison, la protection est déjà
+            // là. Aucune régression sur les chaînes normales — l'auto-détection les
+            // traitait déjà en clair.
+            // Signalé par VillainRU dans la PR #1.
+            textFormat: Text.PlainText
             anchors.left: parent.left
             anchors.right: parent.right
             anchors.top: parent.top
@@ -1391,6 +1406,7 @@ Item {
           // Compteur d'entrées, calé à droite sur la même ligne.
           Text {
             id: hudCount
+            textFormat: Text.PlainText
             anchors.right: parent.right
             anchors.top: parent.top
             text: resultList.count + (resultList.count > 1 ? " ENTRIES" : " ENTRY")
@@ -1401,6 +1417,7 @@ Item {
           }
 
           Text {
+            textFormat: Text.PlainText
             anchors.left: parent.left
             anchors.right: parent.right
             anchors.top: hudRoute.bottom
@@ -1562,6 +1579,7 @@ Item {
                   }
 
                   Text {
+                    textFormat: Text.PlainText
                     visible: !row.isApp
                     anchors.centerIn: parent
                     text: row.icon
@@ -1591,6 +1609,7 @@ Item {
                 // sortie — il quitte le menu au lieu d'y descendre.
                 Text {
                   id: qhCount
+                  textFormat: Text.PlainText
                   visible: (row.kind === "menu" && row.childCount > 0) || row.kind === "link"
                   text: row.kind === "link" ? "↗" : row.childCount
                   color: row.qhInk
@@ -1613,6 +1632,7 @@ Item {
 
                   Text {
                     id: labelText
+                    textFormat: Text.PlainText
                     width: parent.width
                     // Capitales sauf en mode dmenu : les listes dmenu
                     // servent aussi à choisir des chemins et des noms de
@@ -1646,6 +1666,7 @@ Item {
 
                     Text {
                       id: qhTagText
+                      textFormat: Text.PlainText
                       anchors.centerIn: parent
                       width: qhTag.width - Style.space(12)
                       text: (root.filterText || row.kind === "dmenu") && row.detail.length > 0
@@ -1726,6 +1747,7 @@ Item {
             visible: displayModel.count === 0 && root.mode !== "input"
 
             Text {
+              textFormat: Text.PlainText
               text: "󰈉"
               color: root.selectedText
               opacity: 0.8
@@ -1736,6 +1758,7 @@ Item {
             }
 
             Text {
+              textFormat: Text.PlainText
               text: root.filterText ? "No matches for “" + root.filterText + "”" : "Nothing here yet"
               color: root.foreground
               opacity: 0.7
