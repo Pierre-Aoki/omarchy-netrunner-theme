@@ -1,30 +1,53 @@
 # Extras
 
-The theme directory carries colours and images. These three pieces are code —
-two Quickshell plugins and an SDDM greeter — so they install separately.
+The theme directory carries colours and images. Everything here is either code
+— three Quickshell plugins and an SDDM greeter — or config for a program a
+theme never reaches, so it installs separately.
 
 None of this is required. `omarchy theme set netrunner` gives you the full
 colour scheme on its own.
 
 ```bash
-extras/install.sh --plugins    # lock screen + menu, no root
+extras/install.sh --plugins    # lock screen, menu, notifications — no root
+extras/install.sh --tmux       # tmux status bar
+extras/install.sh --yazi       # Yazi flavor
 extras/install.sh --sddm       # login screen, needs sudo
 extras/install.sh --all
-extras/install.sh --uninstall  # add --sddm to also remove the greeter
+extras/install.sh --uninstall  # add --tmux / --yazi / --sddm to also undo those
 ```
 
 ## What it installs
 
 ### `--plugins`
 
-Copies `netrunner.lock` and `netrunner.menu` into `~/.config/omarchy/plugins/`
-and edits `~/.config/omarchy/shell.json` to use them:
+Copies `netrunner.lock`, `netrunner.menu` and `netrunner.notifications` into
+`~/.config/omarchy/plugins/` and edits `~/.config/omarchy/shell.json` to use
+them:
 
-- adds `netrunner.lock` to `plugins` — a service plugin is active purely by
-  being listed there
+- adds `netrunner.lock` and `netrunner.notifications` to `plugins` — a service
+  plugin is active purely by being listed there
 - swaps `omarchy.menu` for `netrunner.menu` in `bar.layout.left`
-- adds `omarchy.lock` and `omarchy.menu` to `disabledPlugins`, so the stock
-  versions do not run alongside
+- adds `omarchy.lock`, `omarchy.menu` and `omarchy.notifications` to
+  `disabledPlugins`, so the stock versions do not run alongside
+
+That last one is not cosmetic for the notification service. Two notification
+daemons both claim the `org.freedesktop.Notifications` bus name, and only one
+of them wins — leave `omarchy.notifications` enabled and you get whichever
+started first.
+
+`netrunner.notifications` is the stock service with a glitch on top: crash
+toasts get a chromatic-aberration burst on entry, then short shudders that
+repeat for as long as the toast is on screen. The shudders are deliberately
+briefer and gentler than the entrance — the text has to stay readable between
+two of them, or the notification stops doing its job. `GlitchIn.qml` is a pure
+overlay: it samples the card, covers it, and withdraws. It must be a *sibling*
+of the card it decorates, never a child — a `ShaderEffectSource` sampling one
+of its own ancestors loops on itself and Qt draws a black square.
+
+The two fringe colours in `GlitchIn.qml` are the one deliberate exception to
+this repo's colours-from-`colors.toml` rule. An RGB split reads as cyan and
+magenta on any background; deriving it from the palette would make it
+invisible on a monochrome theme.
 
 Then runs `omarchy restart shell`. A restart, not a hot-reload: the plugin
 reloader does not rebuild bar-widget instances, so a swapped menu widget would
@@ -38,6 +61,61 @@ defaults outright; the shell does not deep-merge the two (see
 `applyShellConfig` in `/usr/share/omarchy/shell/shell.qml`). If you have no
 user `shell.json` yet, the installer seeds one from the defaults before
 patching, so nothing disappears from your bar.
+
+### `--tmux`
+
+Drops `netrunner.tmux.conf` into `~/.config/tmux/` and appends one line to your
+`tmux.conf`:
+
+```tmux
+source-file ~/.config/tmux/netrunner.tmux.conf
+```
+
+It does not replace your `tmux.conf`. The file sets colours, formats and border
+styles only — no prefix, no key bindings, no options that change behaviour — so
+there is nothing in it that needs to overwrite your own config. Appended rather
+than prepended, so it wins over any status styling you set earlier in the file.
+If the line is already there, it is left alone. A running server is reloaded in
+place.
+
+It expects true colour and a Nerd Font — keep these in your own `tmux.conf`:
+
+```tmux
+set -g  default-terminal "tmux-256color"
+set -ag terminal-overrides ",*:RGB"
+```
+
+The session and host chips are closed with U+E0BA, the Powerline triangle that
+cuts the corner at 45° — the status-bar echo of `ChamferBox.qml` and of
+Hyprland's `decoration:rounding_power = 1.0`. That glyph sits in the Unicode
+private use area, and a badly configured editor will silently turn it into an
+empty string; if your chips come out square, that is what happened.
+
+### `--yazi`
+
+Installs `yazi-flavor.hook` into `~/.config/omarchy/hooks/theme-set.d/` and
+points `~/.config/yazi/theme.toml` at the flavor it generates, then runs it
+once so the flavor exists straight away.
+
+Nothing in this directory contains a colour. The hook reads the *active*
+theme's `colors.toml` on every `omarchy theme set` and regenerates
+`~/.config/yazi/flavors/omarchy.yazi/flavor.toml` from it. Switch to another
+Omarchy theme and Yazi follows; it is never pinned to Netrunner.
+
+It copes with both `colors.toml` schemas in the wild: Omarchy 4 names its roles
+(`muted`, `lighter_background`, `cyan`), while themes carried over from 3.x
+only have `accent`, `foreground`, `background` and `color0`–`color15`. Each
+role is resolved from a preference list, and the hook fails loudly rather than
+writing a half-coloured flavor — a partly-coloured file only shows its fault
+later, in use.
+
+Two choices there are not just colour. File names are never tinted with the
+accent: on this theme it lands at 3.29:1, so entries keep the terminal's
+inherited colour. And the status-bar separators are bevels rather than the
+default rounded pills, to carry the same cut corner.
+
+Your own `yazi.toml` and `keymap.toml` are not touched — layout and key
+bindings are yours, not the theme's.
 
 ### `--sddm`
 
@@ -53,9 +131,13 @@ because it is absent in some SDDM builds.
 
 ## Undoing it
 
-`extras/install.sh --uninstall` removes the plugins and restores the stock lock
-screen and menu — it round-trips `shell.json` back to exactly what it was.
-Add `--sddm` to also remove the greeter and its config file.
+`extras/install.sh --uninstall` on its own removes the plugins and restores the
+stock lock screen, menu and notifications — it round-trips `shell.json` back to
+exactly what it was.
+
+Naming a target narrows it to that target: `--uninstall --tmux` removes the
+tmux file and its `source-file` line and leaves the shell alone. `--uninstall
+--sddm` drops the greeter and its config file. Combine them freely.
 
 ## The accessibility split, if you edit these
 

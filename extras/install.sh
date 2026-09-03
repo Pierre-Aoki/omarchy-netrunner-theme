@@ -3,14 +3,15 @@
 #
 # The theme itself needs nothing from this script: `omarchy theme set netrunner`
 # is enough. This installs the parts a theme directory cannot carry -- the lock
-# screen, the SUPER+SPACE menu, and the SDDM greeter.
+# screen, the SUPER+SPACE menu, the notification service, the SDDM greeter, and
+# the tmux and Yazi dressing.
 set -euo pipefail
 
 EXTRAS="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 OMARCHY_PATH="${OMARCHY_PATH:-/usr/share/omarchy}"
 CONFIG="$HOME/.config/omarchy"
 SHELL_JSON="$CONFIG/shell.json"
-PLUGINS=(netrunner.lock netrunner.menu)
+PLUGINS=(netrunner.lock netrunner.menu netrunner.notifications)
 
 say()  { printf '\033[1m==>\033[0m %s\n' "$*"; }
 warn() { printf '\033[33m==>\033[0m %s\n' "$*" >&2; }
@@ -18,13 +19,19 @@ die()  { printf '\033[31m==>\033[0m %s\n' "$*" >&2; exit 1; }
 
 usage() {
   cat <<EOF
-Usage: extras/install.sh [--plugins] [--sddm] [--all] [--uninstall]
+Usage: extras/install.sh [--plugins] [--tmux] [--yazi] [--sddm] [--all] [--uninstall]
 
-  --plugins    Lock screen + menu (Quickshell plugins, no root needed)
+  --plugins    Lock screen, menu, notifications (Quickshell plugins, no root)
+  --tmux       tmux status bar (drops a file in, adds one source-file line)
+  --yazi       Yazi flavor, regenerated on every theme switch
   --sddm       SDDM greeter theme (needs sudo, writes outside \$HOME)
-  --all        Both
-  --uninstall  Remove the plugins and restore the stock lock screen and menu.
-               Add --sddm to also drop the greeter theme.
+  --all        Everything above
+  --uninstall  Undo. On its own it removes the plugins and restores the stock
+               lock screen, menu and notifications; add --tmux, --yazi or
+               --sddm to also undo those.
+
+--tmux and --yazi are not Netrunner-specific: both follow whatever Omarchy
+theme is active, so they keep working after \`omarchy theme set <other>\`.
 
 Nothing is installed without one of these flags.
 EOF
@@ -36,6 +43,14 @@ backup() {
   # The repo has no version control on the target side; keep the displaced copy.
   local path="$1"
   [ -e "$path" ] || return 0
+  # Re-running the installer must not stack identical copies: if one of the
+  # existing backups already matches, the file has not changed since and there
+  # is nothing new to preserve.
+  local existing
+  for existing in "$path".bak.*; do
+    [ -e "$existing" ] || continue
+    cmp -s "$path" "$existing" && return 0
+  done
   local dest="$path.bak.$(date +%s)"
   cp -a "$path" "$dest"
   say "backed up $path -> $dest"
@@ -89,13 +104,18 @@ install_plugins() {
   seed_shell_json
   backup "$SHELL_JSON"
 
-  # netrunner.lock is a service: it is active purely by being listed in
-  # .plugins. netrunner.menu takes the place of omarchy.menu in the bar, and
-  # both stock plugins go into disabledPlugins so they do not run alongside.
+  # netrunner.lock and netrunner.notifications are services: they are active
+  # purely by being listed in .plugins. netrunner.menu takes the place of
+  # omarchy.menu in the bar, and every stock counterpart goes into
+  # disabledPlugins so the two do not run alongside -- two notification
+  # daemons would both claim the org.freedesktop.Notifications bus name, and
+  # only one of them would win.
   patch_shell_json '
     .plugins = ((.plugins // [])
-      | if any(.id == "netrunner.lock") then . else . + [{"id": "netrunner.lock"}] end)
-    | .disabledPlugins = (((.disabledPlugins // []) + ["omarchy.lock", "omarchy.menu"]) | unique)
+      | reduce ["netrunner.lock", "netrunner.notifications"][] as $id
+          (.; if any(.id == $id) then . else . + [{"id": $id}] end))
+    | .disabledPlugins = (((.disabledPlugins // [])
+        + ["omarchy.lock", "omarchy.menu", "omarchy.notifications"]) | unique)
     | .bar.layout.left = ((.bar.layout.left // [])
       | if   any(.id == "netrunner.menu") then .
         elif any(.id == "omarchy.menu")   then map(if .id == "omarchy.menu" then .id = "netrunner.menu" else . end)
@@ -116,13 +136,112 @@ uninstall_plugins() {
   [ -s "$SHELL_JSON" ] || { warn "no shell.json to clean up"; return 0; }
   backup "$SHELL_JSON"
   patch_shell_json '
-    .plugins = ((.plugins // []) | map(select(.id != "netrunner.lock")))
-    | .disabledPlugins = ((.disabledPlugins // []) | map(select(. != "omarchy.lock" and . != "omarchy.menu")))
+    .plugins = ((.plugins // [])
+      | map(select(.id != "netrunner.lock" and .id != "netrunner.notifications")))
+    | .disabledPlugins = ((.disabledPlugins // [])
+      | map(select(. != "omarchy.lock" and . != "omarchy.menu" and . != "omarchy.notifications")))
     | .bar.layout.left = ((.bar.layout.left // [])
       | map(if .id == "netrunner.menu" then .id = "omarchy.menu" else . end))
     | if (.disabledPlugins | length) == 0 then del(.disabledPlugins) else . end
   '
-  say "shell.json restored to the stock lock screen and menu"
+  say "shell.json restored to the stock lock screen, menu and notifications"
+}
+
+# --- tmux -------------------------------------------------------------------
+# The theme file is dropped in beside the user's own config and pulled in with
+# a single source-file line, rather than replacing tmux.conf: it sets colours
+# and formats only, and has no business overwriting anyone's prefix or key
+# bindings.
+TMUX_DIR="$HOME/.config/tmux"
+TMUX_CONF="$TMUX_DIR/tmux.conf"
+TMUX_THEME="$TMUX_DIR/netrunner.tmux.conf"
+TMUX_SOURCE_LINE='source-file ~/.config/tmux/netrunner.tmux.conf'
+
+install_tmux() {
+  mkdir -p "$TMUX_DIR"
+  backup "$TMUX_THEME"
+  cp -a "$EXTRAS/tmux/netrunner.tmux.conf" "$TMUX_THEME"
+  say "installed $TMUX_THEME"
+
+  if [ -e "$TMUX_CONF" ] && grep -qF 'netrunner.tmux.conf' "$TMUX_CONF"; then
+    say "tmux.conf already sources it"
+  else
+    backup "$TMUX_CONF"
+    # Appended, so it wins over anything the user set earlier in the file.
+    printf '\n# Netrunner theme\n%s\n' "$TMUX_SOURCE_LINE" >> "$TMUX_CONF"
+    say "added the source-file line to $TMUX_CONF"
+  fi
+
+  # Reload only if a server is already up; `tmux source-file` with no server
+  # running would start one and leave it behind. The reload is a convenience,
+  # never a condition: a config that errors on the way in must not abort an
+  # install that has already put every file in place.
+  if command -v tmux >/dev/null 2>&1 && tmux has-session 2>/dev/null; then
+    if tmux source-file "$TMUX_CONF" 2>/dev/null; then
+      say "reloaded the running tmux"
+    else
+      warn "could not reload the running tmux -- it applies at your next one"
+    fi
+  else
+    say "no tmux server running -- it applies at your next tmux"
+  fi
+}
+
+uninstall_tmux() {
+  if [ -e "$TMUX_CONF" ] && grep -qF 'netrunner.tmux.conf' "$TMUX_CONF"; then
+    backup "$TMUX_CONF"
+    # Drop the source-file line and the comment directly above it.
+    sed -i '/^# Netrunner theme$/d; \#netrunner\.tmux\.conf#d' "$TMUX_CONF"
+    say "removed the source-file line from $TMUX_CONF"
+  fi
+  [ -e "$TMUX_THEME" ] && { rm -f "$TMUX_THEME"; say "removed $TMUX_THEME"; }
+  return 0
+}
+
+# --- yazi -------------------------------------------------------------------
+# Nothing here is a colour. The hook regenerates the flavor from the *active*
+# theme's colors.toml on every `omarchy theme set`, so Yazi is never pinned to
+# one palette -- Netrunner included.
+YAZI_DIR="$HOME/.config/yazi"
+YAZI_HOOK="$CONFIG/hooks/theme-set.d/yazi-flavor.hook"
+
+install_yazi() {
+  mkdir -p "$CONFIG/hooks/theme-set.d" "$YAZI_DIR"
+  backup "$YAZI_HOOK"
+  cp -a "$EXTRAS/yazi/yazi-flavor.hook" "$YAZI_HOOK"
+  chmod +x "$YAZI_HOOK"
+  say "installed $YAZI_HOOK"
+
+  backup "$YAZI_DIR/theme.toml"
+  cp -a "$EXTRAS/yazi/theme.toml" "$YAZI_DIR/theme.toml"
+  say "installed $YAZI_DIR/theme.toml"
+
+  # Generate once now, so the flavor exists before the next theme switch.
+  #
+  # The hook's own exit code is not the test. It returns 0 when the active
+  # theme has no colors.toml -- on purpose, so that a theme switch is never
+  # broken by a theme it cannot read -- which would have this report a flavor
+  # it never wrote. Check for the file instead.
+  "$YAZI_HOOK" || true
+  if [ -s "$HOME/.config/yazi/flavors/omarchy.yazi/flavor.toml" ]; then
+    say "flavor generated"
+  else
+    warn "no flavor written yet -- it will be generated at your next 'omarchy theme set'"
+  fi
+}
+
+uninstall_yazi() {
+  [ -e "$YAZI_HOOK" ] && { rm -f "$YAZI_HOOK"; say "removed $YAZI_HOOK"; }
+  if [ -d "$YAZI_DIR/flavors/omarchy.yazi" ]; then
+    rm -rf "$YAZI_DIR/flavors/omarchy.yazi"
+    say "removed the generated flavor"
+  fi
+  if [ -e "$YAZI_DIR/theme.toml" ] && grep -q 'omarchy' "$YAZI_DIR/theme.toml"; then
+    backup "$YAZI_DIR/theme.toml"
+    rm -f "$YAZI_DIR/theme.toml"
+    say "removed $YAZI_DIR/theme.toml (a copy is kept beside it)"
+  fi
+  return 0
 }
 
 install_sddm() {
@@ -153,13 +272,15 @@ restart_shell() {
   fi
 }
 
-do_plugins=0 do_sddm=0 uninstall=0
+do_plugins=0 do_tmux=0 do_yazi=0 do_sddm=0 uninstall=0
 [ $# -gt 0 ] || { usage; exit 1; }
 for arg in "$@"; do
   case "$arg" in
     --plugins)   do_plugins=1 ;;
+    --tmux)      do_tmux=1 ;;
+    --yazi)      do_yazi=1 ;;
     --sddm)      do_sddm=1 ;;
-    --all)       do_plugins=1; do_sddm=1 ;;
+    --all)       do_plugins=1; do_tmux=1; do_yazi=1; do_sddm=1 ;;
     --uninstall) uninstall=1 ;;
     -h|--help)   usage; exit 0 ;;
     *)           usage; die "unknown option: $arg" ;;
@@ -167,9 +288,13 @@ for arg in "$@"; do
 done
 
 if [ "$uninstall" = 1 ]; then
-  # --uninstall on its own removes the plugins; --sddm widens it to the greeter.
+  # --uninstall on its own removes the plugins. Naming any target narrows it to
+  # the ones named, so `--uninstall --tmux` leaves the shell alone.
+  targeted=$(( do_plugins + do_tmux + do_yazi + do_sddm ))
   [ "$do_sddm" = 1 ] && uninstall_sddm
-  if [ "$do_sddm" = 0 ] || [ "$do_plugins" = 1 ]; then
+  [ "$do_tmux" = 1 ] && uninstall_tmux
+  [ "$do_yazi" = 1 ] && uninstall_yazi
+  if [ "$targeted" = 0 ] || [ "$do_plugins" = 1 ]; then
     uninstall_plugins
     restart_shell
   fi
@@ -177,5 +302,7 @@ if [ "$uninstall" = 1 ]; then
 fi
 
 [ "$do_plugins" = 1 ] && { install_plugins; restart_shell; }
+[ "$do_tmux" = 1 ] && install_tmux
+[ "$do_yazi" = 1 ] && install_yazi
 [ "$do_sddm" = 1 ] && install_sddm
 exit 0

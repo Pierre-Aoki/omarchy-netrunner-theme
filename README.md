@@ -20,9 +20,10 @@ omarchy theme set netrunner
 `~/.config/omarchy/themes/netrunner` — it strips the `omarchy-` prefix and the
 `-theme` suffix from the repo name.
 
-Optional extras — the lock screen, the SUPER+SPACE menu and a matching SDDM
-greeter — live in [`extras/`](extras/) and are installed separately. The theme
-itself needs nothing from them.
+Optional extras — the lock screen, the SUPER+SPACE menu, the notification
+service, a matching SDDM greeter, and tmux and Yazi dressing — live in
+[`extras/`](extras/) and are installed separately. The theme itself needs
+nothing from them.
 
 ## Palette
 
@@ -124,18 +125,26 @@ pull`), drop them in `~/.config/omarchy/backgrounds/netrunner/`.
 
 ## What a theme cannot carry
 
-An Omarchy theme carries colours and images. Three parts of this look are
-Quickshell or SDDM code and live in [`extras/`](extras/) instead:
+An Omarchy theme carries colours and images. The rest of this look is code, or
+config for programs a theme never reaches, and lives in [`extras/`](extras/)
+instead:
 
 | | |
 |---|---|
 | `netrunner.lock` | Lock screen — chamfered frame, crimson chrome |
 | `netrunner.menu` | Restyled SUPER+SPACE menu, turquoise selected row |
+| `netrunner.notifications` | Notification popups, with a permanent glitch on crash toasts |
 | SDDM greeter | Matching login screen (needs root to install) |
+| tmux | Status bar with the same chamfered chips |
+| Yazi | Flavor regenerated from `colors.toml` on every theme switch |
 
 ```bash
 extras/install.sh --all
 ```
+
+The tmux and Yazi pieces are the odd ones out: neither hard-codes a colour.
+tmux names ANSI slots, and the Yazi hook reads whichever theme is active, so
+both follow `omarchy theme set` to another theme instead of breaking.
 
 See [`extras/README.md`](extras/README.md) for what it touches and how to undo it.
 
