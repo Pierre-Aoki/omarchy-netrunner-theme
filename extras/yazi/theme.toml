@@ -1,0 +1,9 @@
+# Ne contient que la sélection du flavor : toutes les couleurs sont générées
+# depuis le colors.toml du thème Omarchy courant, par
+# ~/.config/omarchy/hooks/theme-set.d/yazi-flavor.hook
+#
+# Le flavor est le même pour clair et sombre : c'est le thème Omarchy qui
+# décide de la palette, pas le mode du terminal.
+[flavor]
+dark  = "omarchy"
+light = "omarchy"

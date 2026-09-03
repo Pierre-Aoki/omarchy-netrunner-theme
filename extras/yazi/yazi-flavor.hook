@@ -1,0 +1,211 @@
+#!/bin/bash
+# Génère le flavor Yazi depuis le colors.toml du thème Omarchy courant.
+#
+# Installé comme hook theme-set : Yazi se re-teinte à chaque `omarchy theme
+# set`, au lieu de rester figé sur une palette écrite en dur. Le fichier
+# produit est entièrement dérivé — ne pas l'éditer à la main, éditer ce
+# script.
+#
+# Utilisable seul pour régénérer sans changer de thème :
+#   ~/.config/omarchy/hooks/theme-set.d/yazi-flavor.hook
+set -euo pipefail
+
+THEME_DIR="${OMARCHY_THEME_DIR:-$HOME/.local/state/omarchy/current/theme}"
+SRC="$THEME_DIR/colors.toml"
+OUT_DIR="$HOME/.config/yazi/flavors/omarchy.yazi"
+
+[ -r "$SRC" ] || { echo "yazi-flavor: pas de $SRC" >&2; exit 0; }
+
+# Résolution d'un rôle de couleur.
+#
+# Deux schémas de colors.toml coexistent sur cette machine. Le schéma
+# Omarchy 4 nomme ses rôles (`muted`, `lighter_background`, `cyan`…) ; les
+# thèmes hérités de la 3.x n'ont que `accent`, `foreground`, `background`,
+# `selection_*` et `color0`–`color15`. Vérifié : 7 des thèmes perso sont dans
+# le second cas, et la génération d'Omarchy ne comble aucun trou — elle
+# recopie le fichier tel quel.
+#
+# `pick` prend donc une liste de clés par ordre de préférence et rend la
+# première présente. `req` échoue si aucune ne l'est : mieux vaut garder le
+# flavor précédent qu'en écrire un à moitié colorié, où la faute ne se
+# verrait qu'à l'usage.
+pick() {
+  local k v
+  for k in "$@"; do
+    v=$(sed -nE "s/^[[:space:]]*$k[[:space:]]*=[[:space:]]*\"([^\"]+)\".*/\1/p" "$SRC" | head -1)
+    [ -n "$v" ] && { printf '%s' "$v"; return 0; }
+  done
+  return 1
+}
+req() {
+  local v
+  v=$(pick "$@") || { echo "yazi-flavor: aucune de ces clés dans $SRC : $*" >&2; exit 1; }
+  printf '%s' "$v"
+}
+
+# Socle : ces trois-là existent dans les deux schémas.
+BG=$(req background)
+FG=$(req foreground)
+ACCENT=$(req accent foreground)
+
+# Rôles secondaires, avec leur équivalent 3.x puis un repli sûr.
+BG_LIGHT=$(req lighter_background selection_background background)
+FG_LIGHT=$(req light_foreground selection_foreground foreground)
+FG_DARK=$(req dark_foreground color8 muted foreground)
+MUTED=$(req muted color8 accent)
+
+# ANSI : nommé en Omarchy 4, indexé en 3.x.
+RED=$(req red color1 accent)
+GREEN=$(req green color2 foreground)
+YELLOW=$(req yellow color3 accent)
+MAGENTA=$(req magenta color5 accent)
+CYAN=$(req cyan color6 accent)
+
+# Séparateurs biseautés de la barre d'état, des onglets et de la ligne
+# survolée.
+#
+# Émis par `printf '\uXXXX'` et non écrits littéralement : ce sont des
+# glyphes de la zone privée Unicode (Powerline), qu'une copie de fichier ou
+# un éditeur mal réglé transforme silencieusement en chaîne vide — c'est
+# exactement ce qui s'est produit à la première écriture, et le seul symptôme
+# était une barre aux bords plats.
+#
+# Le choix des deux glyphes n'est pas indifférent. `open` peint le bloc à
+# DROITE de la cellule, `close` à GAUCHE : prendre le triangle bas-droite
+# pour l'un et haut-gauche pour l'autre donne deux arêtes « / » de même sens,
+# donc un parallélogramme — la diagonale du thème, coupé en haut à gauche et
+# en bas à droite. Deux glyphes de familles opposées donneraient un zigzag.
+SEP_OPEN=$(printf '\uE0BA')
+SEP_CLOSE=$(printf '\uE0BC')
+
+mkdir -p "$OUT_DIR"
+
+# Le tmTheme de bat est généré par Omarchy depuis le même colors.toml : la
+# coloration syntaxique des aperçus suit donc le thème sans travail en plus.
+if [ -r "$THEME_DIR/bat.tmTheme" ]; then
+  cp -f "$THEME_DIR/bat.tmTheme" "$OUT_DIR/tmtheme.xml"
+fi
+
+cat > "$OUT_DIR/flavor.toml" <<EOF
+# GÉNÉRÉ — ne pas éditer. Source : $SRC
+# Produit par ~/.config/omarchy/hooks/theme-set.d/yazi-flavor.hook
+#
+# Deux partis pris qui ne sont pas de simples couleurs :
+#
+#  - Les noms de fichiers ne sont JAMAIS teintés de l'accent. Sur ce thème il
+#    donne 3,29:1 sur le fond, en dessous du seuil AA : acceptable pour du
+#    chrome (cadres, séparateurs, chemin courant), pas pour du texte courant.
+#    Les entrées gardent donc la couleur héritée du terminal.
+#  - Les séparateurs de la barre d'état sont des biseaux et non les pilules
+#    arrondies par défaut, pour reprendre le coin coupé du thème.
+
+[mgr]
+cwd = { fg = "$ACCENT", bold = true }
+
+find_keyword  = { fg = "$YELLOW", bold = true, italic = true, underline = true }
+find_position = { fg = "$MAGENTA", bg = "reset", bold = true, italic = true }
+
+symlink_target = { fg = "$FG_DARK", italic = true }
+
+marker_copied   = { fg = "$GREEN",  bg = "$GREEN" }
+marker_cut      = { fg = "$RED",    bg = "$RED" }
+marker_marked   = { fg = "$CYAN",   bg = "$CYAN" }
+marker_selected = { fg = "$YELLOW", bg = "$YELLOW" }
+
+count_copied   = { fg = "$BG", bg = "$GREEN" }
+count_cut      = { fg = "$BG", bg = "$RED" }
+count_selected = { fg = "$BG", bg = "$YELLOW" }
+
+border_symbol = "│"
+border_style  = { fg = "$MUTED" }
+
+syntect_theme = ""
+
+[tabs]
+active   = { fg = "$BG", bg = "$ACCENT", bold = true }
+inactive = { fg = "$ACCENT", bg = "$BG_LIGHT" }
+sep_inner = { open = "$SEP_OPEN", close = "$SEP_CLOSE" }
+sep_outer = { open = "$SEP_OPEN", close = "$SEP_CLOSE" }
+
+[mode]
+normal_main = { fg = "$BG", bg = "$ACCENT", bold = true }
+normal_alt  = { fg = "$ACCENT", bg = "$BG_LIGHT" }
+select_main = { fg = "$BG", bg = "$CYAN", bold = true }
+select_alt  = { fg = "$CYAN", bg = "$BG_LIGHT" }
+unset_main  = { fg = "$BG", bg = "$YELLOW", bold = true }
+unset_alt   = { fg = "$YELLOW", bg = "$BG_LIGHT" }
+
+[indicator]
+parent  = { reversed = true }
+current = { reversed = true }
+preview = { underline = true }
+# Les capsules par défaut sont arrondies : sans cette ligne, la ligne
+# survolée gardait des bouts ronds au milieu d'une interface biseautée.
+padding = { open = "$SEP_OPEN", close = "$SEP_CLOSE" }
+
+[status]
+overall = {}
+sep_left  = { open = "$SEP_OPEN", close = "$SEP_CLOSE" }
+sep_right = { open = "$SEP_OPEN", close = "$SEP_CLOSE" }
+
+perm_sep   = { fg = "$FG_DARK" }
+perm_type  = { fg = "$GREEN" }
+perm_read  = { fg = "$YELLOW" }
+perm_write = { fg = "$RED" }
+perm_exec  = { fg = "$CYAN" }
+
+progress_label  = { fg = "$FG_LIGHT", bold = true }
+progress_normal = { fg = "$CYAN",   bg = "$BG_LIGHT" }
+progress_error  = { fg = "$YELLOW", bg = "$RED" }
+
+[which]
+border          = { fg = "$ACCENT" }
+cand            = { fg = "$CYAN" }
+rest            = { fg = "$FG_DARK" }
+desc            = { fg = "$FG_LIGHT" }
+separator       = " ─ "
+separator_style = { fg = "$MUTED" }
+
+[confirm]
+border  = { fg = "$ACCENT" }
+title   = { fg = "$ACCENT" }
+btn_yes = { fg = "$BG", bg = "$CYAN", bold = true }
+btn_no  = { fg = "$FG_LIGHT" }
+
+[spot]
+border   = { fg = "$ACCENT" }
+title    = { fg = "$ACCENT" }
+tbl_col  = { fg = "$CYAN" }
+tbl_cell = { fg = "$BG", bg = "$YELLOW" }
+
+[notify]
+title_info  = { fg = "$CYAN" }
+title_warn  = { fg = "$YELLOW" }
+title_error = { fg = "$RED" }
+
+[pick]
+border   = { fg = "$ACCENT" }
+active   = { fg = "$CYAN", bold = true }
+inactive = {}
+
+[input]
+border   = { fg = "$ACCENT" }
+title    = { fg = "$FG_LIGHT" }
+selected = { fg = "$BG", bg = "$CYAN" }
+
+[cmp]
+border   = { fg = "$ACCENT" }
+active   = { fg = "$BG", bg = "$CYAN" }
+inactive = {}
+
+[tasks]
+border  = { fg = "$ACCENT" }
+hovered = { fg = "$CYAN", bold = true }
+
+[help]
+border  = { fg = "$ACCENT" }
+chord   = { fg = "$CYAN" }
+hovered = { fg = "$BG", bg = "$ACCENT", bold = true }
+EOF
+
+echo "yazi-flavor: $OUT_DIR/flavor.toml régénéré depuis $SRC"
