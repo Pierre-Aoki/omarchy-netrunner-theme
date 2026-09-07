@@ -4,7 +4,7 @@
 # The theme itself needs nothing from this script: `omarchy theme set netrunner`
 # is enough. This installs the parts a theme directory cannot carry -- the lock
 # screen, the SUPER+SPACE menu, the notification service, the SDDM greeter, and
-# the tmux and Yazi dressing.
+# the starship, tmux and Yazi dressing.
 set -euo pipefail
 
 EXTRAS="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -19,19 +19,22 @@ die()  { printf '\033[31m==>\033[0m %s\n' "$*" >&2; exit 1; }
 
 usage() {
   cat <<EOF
-Usage: extras/install.sh [--plugins] [--tmux] [--yazi] [--sddm] [--all] [--uninstall]
+Usage: extras/install.sh [--plugins] [--starship] [--tmux] [--yazi] [--sddm]
+                        [--all] [--uninstall]
 
   --plugins    Lock screen, menu, notifications (Quickshell plugins, no root)
+  --starship   Shell prompt, regenerated on every theme switch
   --tmux       tmux status bar (drops a file in, adds one source-file line)
   --yazi       Yazi flavor, regenerated on every theme switch
   --sddm       SDDM greeter theme (needs sudo, writes outside \$HOME)
   --all        Everything above
   --uninstall  Undo. On its own it removes the plugins and restores the stock
-               lock screen, menu and notifications; add --tmux, --yazi or
-               --sddm to also undo those.
+               lock screen, menu and notifications; add --starship, --tmux,
+               --yazi or --sddm to also undo those.
 
---tmux and --yazi are not Netrunner-specific: both follow whatever Omarchy
-theme is active, so they keep working after \`omarchy theme set <other>\`.
+--starship, --tmux and --yazi are not Netrunner-specific: all three follow
+whatever Omarchy theme is active, so they keep working after
+\`omarchy theme set <other>\`.
 
 Nothing is installed without one of these flags.
 EOF
@@ -244,6 +247,104 @@ uninstall_yazi() {
   return 0
 }
 
+# --- starship ---------------------------------------------------------------
+# Same shape as the Yazi hook: nothing in the template is a colour. Omarchy
+# renders every ~/.config/omarchy/themed/*.tpl into the current theme directory
+# on `omarchy theme set`, resolving each role against the *active* theme, so the
+# prompt follows a switch to another theme instead of staying crimson.
+THEMED_DIR="$CONFIG/themed"
+STARSHIP_TPL="$THEMED_DIR/starship.toml.tpl"
+STARSHIP_GENERATED="$HOME/.local/state/omarchy/current/theme/starship.toml"
+BASHRC="$HOME/.bashrc"
+STARSHIP_BEGIN="# Netrunner starship prompt -- begin"
+STARSHIP_END="# Netrunner starship prompt -- end"
+
+# Rendering only happens on the way through `omarchy theme set`. Re-applying the
+# theme already in use is the supported way to force it, and is idempotent.
+rerender_templates() {
+  command -v omarchy >/dev/null 2>&1 || {
+    warn "omarchy not on PATH -- run 'omarchy theme set <your theme>' to render the template"
+    return 0
+  }
+  local current
+  current="$(omarchy theme current 2>/dev/null || true)"
+  [ -n "$current" ] || {
+    warn "could not read the current theme -- run 'omarchy theme set <your theme>' to render the template"
+    return 0
+  }
+  say "re-applying $current to render the template"
+  omarchy theme set "$current" || warn "theme re-apply failed -- run it yourself to render the template"
+}
+
+install_starship() {
+  command -v starship >/dev/null 2>&1 ||
+    warn "starship is not on PATH -- installing anyway, the prompt shows up once it is"
+
+  mkdir -p "$THEMED_DIR"
+  backup "$STARSHIP_TPL"
+  cp -a "$EXTRAS/starship/starship.toml.tpl" "$STARSHIP_TPL"
+  say "installed $STARSHIP_TPL"
+
+  if [ -e "$BASHRC" ] && grep -qF "$STARSHIP_BEGIN" "$BASHRC"; then
+    say ".bashrc already points STARSHIP_CONFIG at the generated file"
+  else
+    backup "$BASHRC"
+    # Appended, not inserted ahead of Omarchy's rc. `starship init bash` never
+    # reads the config -- only `starship prompt` does, once per prompt, in a
+    # fresh process -- so the export works wherever it lands, and appending
+    # keeps this out of the block .bashrc tells you not to touch.
+    cat >>"$BASHRC" <<EOF
+
+$STARSHIP_BEGIN
+# The prompt is generated from the active theme's colors.toml into the path
+# below. Guarded: with the file missing, starship falls back to
+# ~/.config/starship.toml instead of leaving you with a bare prompt.
+_netrunner_starship="\$HOME/.local/state/omarchy/current/theme/starship.toml"
+[ -r "\$_netrunner_starship" ] && export STARSHIP_CONFIG="\$_netrunner_starship"
+unset _netrunner_starship
+$STARSHIP_END
+EOF
+    say "added the STARSHIP_CONFIG block to $BASHRC"
+  fi
+
+  rerender_templates
+
+  # The guard in .bashrc is silent by design, so a template that never rendered
+  # would just leave the old prompt in place with nothing to explain it. Check
+  # for the generated file rather than trusting the re-apply.
+  if [ -s "$STARSHIP_GENERATED" ]; then
+    say "prompt generated -- open a new terminal to see it"
+  else
+    warn "no prompt generated yet -- it appears at your next 'omarchy theme set'"
+  fi
+}
+
+uninstall_starship() {
+  if [ -e "$BASHRC" ] && grep -qF "$STARSHIP_BEGIN" "$BASHRC"; then
+    backup "$BASHRC"
+    # Marker-delimited, so the whole block goes and nothing around it does.
+    # The blank line the installer put in front of the block goes with it,
+    # otherwise an install/uninstall cycle stacks one empty line each time.
+    # A blank line is held back until the next line says whether to keep it.
+    local tmp
+    tmp="$(mktemp)"
+    awk -v b="$STARSHIP_BEGIN" -v e="$STARSHIP_END" '
+      $0 == b { blank = 0; skip = 1; next }
+      skip    { if ($0 == e) skip = 0; next }
+      /^$/    { if (blank) print ""; blank = 1; next }
+      { if (blank) { print ""; blank = 0 } print }
+      END { if (blank) print "" }
+    ' "$BASHRC" >"$tmp" || { rm -f "$tmp"; die "failed to edit $BASHRC"; }
+    mv "$tmp" "$BASHRC"
+    say "removed the STARSHIP_CONFIG block from $BASHRC"
+  fi
+  [ -e "$STARSHIP_TPL" ] && { rm -f "$STARSHIP_TPL"; say "removed $STARSHIP_TPL"; }
+  # Drop the rendered copy too. Left in place it is harmless, but the fallback
+  # to ~/.config/starship.toml would not take effect until the next theme set.
+  [ -e "$STARSHIP_GENERATED" ] && { rm -f "$STARSHIP_GENERATED"; say "removed the generated prompt"; }
+  return 0
+}
+
 install_sddm() {
   [ -d "$EXTRAS/sddm/netrunner" ] || die "extras/sddm/netrunner is missing"
   say "installing the SDDM greeter (sudo required)"
@@ -272,15 +373,16 @@ restart_shell() {
   fi
 }
 
-do_plugins=0 do_tmux=0 do_yazi=0 do_sddm=0 uninstall=0
+do_plugins=0 do_starship=0 do_tmux=0 do_yazi=0 do_sddm=0 uninstall=0
 [ $# -gt 0 ] || { usage; exit 1; }
 for arg in "$@"; do
   case "$arg" in
     --plugins)   do_plugins=1 ;;
+    --starship)  do_starship=1 ;;
     --tmux)      do_tmux=1 ;;
     --yazi)      do_yazi=1 ;;
     --sddm)      do_sddm=1 ;;
-    --all)       do_plugins=1; do_tmux=1; do_yazi=1; do_sddm=1 ;;
+    --all)       do_plugins=1; do_starship=1; do_tmux=1; do_yazi=1; do_sddm=1 ;;
     --uninstall) uninstall=1 ;;
     -h|--help)   usage; exit 0 ;;
     *)           usage; die "unknown option: $arg" ;;
@@ -290,8 +392,9 @@ done
 if [ "$uninstall" = 1 ]; then
   # --uninstall on its own removes the plugins. Naming any target narrows it to
   # the ones named, so `--uninstall --tmux` leaves the shell alone.
-  targeted=$(( do_plugins + do_tmux + do_yazi + do_sddm ))
+  targeted=$(( do_plugins + do_starship + do_tmux + do_yazi + do_sddm ))
   [ "$do_sddm" = 1 ] && uninstall_sddm
+  [ "$do_starship" = 1 ] && uninstall_starship
   [ "$do_tmux" = 1 ] && uninstall_tmux
   [ "$do_yazi" = 1 ] && uninstall_yazi
   if [ "$targeted" = 0 ] || [ "$do_plugins" = 1 ]; then
@@ -302,6 +405,7 @@ if [ "$uninstall" = 1 ]; then
 fi
 
 [ "$do_plugins" = 1 ] && { install_plugins; restart_shell; }
+[ "$do_starship" = 1 ] && install_starship
 [ "$do_tmux" = 1 ] && install_tmux
 [ "$do_yazi" = 1 ] && install_yazi
 [ "$do_sddm" = 1 ] && install_sddm

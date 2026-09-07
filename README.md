@@ -21,7 +21,7 @@ omarchy theme set netrunner
 `-theme` suffix from the repo name.
 
 Optional extras — the lock screen, the SUPER+SPACE menu, the notification
-service, a matching SDDM greeter, and tmux and Yazi dressing — live in
+service, a matching SDDM greeter, and starship, tmux and Yazi dressing — live in
 [`extras/`](extras/) and are installed separately. The theme itself needs
 nothing from them.
 
@@ -135,6 +135,7 @@ instead:
 | `netrunner.menu` | Restyled SUPER+SPACE menu, turquoise selected row |
 | `netrunner.notifications` | Notification popups, with a permanent glitch on crash toasts |
 | SDDM greeter | Matching login screen (needs root to install) |
+| starship | Shell prompt, regenerated from `colors.toml` on every theme switch |
 | tmux | Status bar with the same chamfered chips |
 | Yazi | Flavor regenerated from `colors.toml` on every theme switch |
 
@@ -142,9 +143,10 @@ instead:
 extras/install.sh --all
 ```
 
-The tmux and Yazi pieces are the odd ones out: neither hard-codes a colour.
-tmux names ANSI slots, and the Yazi hook reads whichever theme is active, so
-both follow `omarchy theme set` to another theme instead of breaking.
+The starship, tmux and Yazi pieces are the odd ones out: none of the three
+hard-codes a colour. tmux names ANSI slots; the starship template and the Yazi
+hook are both rendered from whichever theme is active, so all three follow
+`omarchy theme set` to another theme instead of breaking.
 
 See [`extras/README.md`](extras/README.md) for what it touches and how to undo it.
 
